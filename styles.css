@@ -456,3 +456,12 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   .card { padding: 14px; }
   .timer-ring { width: 180px; height: 180px; }
 }
+
+/* ---------- term tabs (Schedule) ---------- */
+.term-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.term-dates { font-size: .8rem; }
+.chip-add { border-style: dashed; }

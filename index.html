@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
-<title>Desk — Winter 2027</title>
+<title>Desk</title>
 <meta name="description" content="Personal academic hub: schedule, assignments, notes, flashcards, and habits." />
 
 <!-- iPhone home-screen / PWA support -->
@@ -109,6 +109,10 @@
 
       <!-- ============ SCHEDULE ============ -->
       <section class="view" id="view-schedule">
+        <div class="term-bar">
+          <div class="toolbar-tabs" id="term-tabs"></div>
+          <span class="muted term-dates" id="term-dates"></span>
+        </div>
         <div class="toolbar">
           <div class="toolbar-tabs" id="schedule-mode">
             <button class="chip is-active" data-mode="week">Week grid</button>
@@ -268,7 +272,7 @@
             <input type="file" id="import-file" accept="application/json" hidden />
           </div>
           <div class="settings-row">
-            <button class="btn-danger" id="btn-reset-schedule">Reset schedule to Winter 2027 default</button>
+            <button class="btn-danger" id="btn-reset-schedule">Restore default schedules (Fall 2026 &amp; Winter 2027)</button>
           </div>
         </div>
         <div class="card">

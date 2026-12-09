@@ -5,7 +5,7 @@
    (as an installed PWA) and on Windows in any modern browser.
    ============================================================ */
 
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 
 const KEYS = {
   courses: "desk.courses",
@@ -17,8 +17,10 @@ const KEYS = {
   goals: "desk.goals",
   focusLog: "desk.focusLog",
   settings: "desk.settings",
-  term: "desk.term",
+  terms: "desk.terms",
 };
+const LEGACY_TERM_KEY = "desk.term";   // set by v1.1 when it swapped Fall for Winter
+const TERM_TAB_KEY = "desk.ui.termTab"; // which term tab is open (this device only)
 
 const DAY_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri"];
 const DAY_NAMES_FULL = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
@@ -77,7 +79,6 @@ function toast(msg) {
 
 /* ---------- first-run init ---------- */
 function initData() {
-  if (store.get(KEYS.courses, null) === null) store.set(KEYS.courses, SEED_COURSES);
   if (store.get(KEYS.assignments, null) === null) store.set(KEYS.assignments, SEED_ASSIGNMENTS);
   if (store.get(KEYS.notes, null) === null) store.set(KEYS.notes, SEED_NOTES);
   if (store.get(KEYS.decks, null) === null) store.set(KEYS.decks, SEED_DECKS);
@@ -88,17 +89,81 @@ function initData() {
   if (store.get(KEYS.settings, null) === null) {
     store.set(KEYS.settings, { theme: "system", focusLen: 25, breakLen: 5 });
   }
-  ensureCurrentTerm();
+  normalizeTermData();
 }
 
-/* New term rollout: if this device still has last term's classes,
-   swap in the new term's schedule once. Tasks, notes, flashcards,
-   habits and goals are left alone. */
-function ensureCurrentTerm() {
-  if (store.get(KEYS.term, null) === TERM_INFO.name) return false;
-  store.set(KEYS.courses, SEED_COURSES);
-  store.set(KEYS.term, TERM_INFO.name);
-  return true;
+/* ============================================================
+   TERMS
+   Every course carries a `term` id. Terms live in KEYS.terms.
+   ============================================================ */
+function getTerms() {
+  return store.get(KEYS.terms, []).slice().sort((a, b) => a.start.localeCompare(b.start));
+}
+function termById(id) {
+  return getTerms().find((t) => t.id === id);
+}
+// The term happening today; between terms, the next one; after all, the last one.
+function currentTermId() {
+  const terms = getTerms();
+  if (!terms.length) return null;
+  const today = todayISO();
+  const now = terms.find((t) => t.start <= today && today <= t.end);
+  if (now) return now.id;
+  const next = terms.find((t) => t.start > today);
+  return (next || terms[terms.length - 1]).id;
+}
+function coursesForTerm(termId) {
+  return store.get(KEYS.courses, []).filter((c) => c.term === termId);
+}
+function selectedTermId() {
+  const saved = localStorage.getItem(TERM_TAB_KEY);
+  return saved && termById(saved) ? saved : currentTermId();
+}
+
+/* Upgrades older data (no terms) and tags any untagged course.
+   - v1.0 stored only the Fall classes  -> they become the Fall tab
+   - v1.1 had already swapped in Winter -> they become the Winter tab
+   Any seed term left with no classes gets its default classes, so
+   nothing from either term is lost. */
+function normalizeTermData() {
+  let terms = store.get(KEYS.terms, null);
+  let courses = store.get(KEYS.courses, null);
+  const fresh = !Array.isArray(terms);
+  if (!Array.isArray(courses)) courses = [];
+  let changed = fresh;
+  if (fresh) terms = SEED_TERMS.map(({ courses: _c, ...meta }) => meta);
+
+  const legacy = localStorage.getItem(LEGACY_TERM_KEY) || "";
+  const untaggedTerm = legacy.includes("Winter 2027") ? "winter-2027" : "fall-2026";
+  courses = courses.map((c) => {
+    if (c.term) return c;
+    changed = true;
+    return { ...c, term: untaggedTerm };
+  });
+
+  if (fresh) {
+    SEED_TERMS.forEach((t) => {
+      if (!courses.some((c) => c.term === t.id)) {
+        courses.push(...t.courses.map((c) => ({ ...c, term: t.id })));
+      }
+    });
+  }
+  if (changed) {
+    store.set(KEYS.terms, terms);
+    store.set(KEYS.courses, courses);
+  }
+  localStorage.removeItem(LEGACY_TERM_KEY);
+}
+
+function termOptionGroupsHtml(selectedCode) {
+  // Course pickers (tasks, notes): current term first, then the others.
+  const cur = currentTermId();
+  const terms = getTerms().sort((a, b) => (a.id === cur ? -1 : b.id === cur ? 1 : b.start.localeCompare(a.start)));
+  return terms.map((t) => {
+    const opts = coursesForTerm(t.id).map((c) =>
+      `<option value="${escapeHtml(c.code)}"${c.code === selectedCode ? " selected" : ""}>${escapeHtml(c.code)}</option>`).join("");
+    return opts ? `<optgroup label="${escapeHtml(t.name)}">${opts}</optgroup>` : "";
+  }).join("");
 }
 
 /* ============================================================
@@ -157,14 +222,16 @@ document.querySelectorAll("[data-goto]").forEach((btn) => {
    DASHBOARD
    ============================================================ */
 function courseByCode(code) {
-  return store.get(KEYS.courses, []).find((c) => c.code === code);
+  const all = store.get(KEYS.courses, []);
+  const cur = currentTermId();
+  return all.find((c) => c.code === code && c.term === cur) || all.find((c) => c.code === code);
 }
 
 function renderDashboard() {
-  document.getElementById("term-pill").textContent = `${TERM_INFO.name} · ${fmtDate(TERM_INFO.start)}–${fmtDate(TERM_INFO.end)}`;
+  renderTermPill();
   document.getElementById("today-date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 
-  const courses = store.get(KEYS.courses, []);
+  const courses = coursesForTerm(currentTermId());
   const jsDay = new Date().getDay(); // 0 Sun .. 6 Sat
   const todayClasses = [];
   courses.forEach((c) => (c.meetings || []).forEach((m) => {
@@ -210,6 +277,11 @@ function renderDashboard() {
   }).join("");
 }
 
+function renderTermPill() {
+  const t = termById(currentTermId());
+  document.getElementById("term-pill").textContent = t ? `${t.name} · ${fmtDate(t.start)}–${fmtDate(t.end)}` : "";
+}
+
 function dueRowHtml(a) {
   const d = daysUntil(a.dueDate);
   const overdue = d < 0;
@@ -228,8 +300,27 @@ function dueRowHtml(a) {
 /* ============================================================
    SCHEDULE
    ============================================================ */
+function renderTermTabs() {
+  const sel = selectedTermId();
+  const cur = currentTermId();
+  const tabs = getTerms().map((t) =>
+    `<button class="chip${t.id === sel ? " is-active" : ""}" data-term-tab="${escapeHtml(t.id)}">${escapeHtml(t.name)}${t.id === cur ? " ·&nbsp;now" : ""}</button>`).join("");
+  const el = document.getElementById("term-tabs");
+  el.innerHTML = tabs + `<button class="chip chip-add" id="btn-add-term">+ New term</button>`;
+  el.querySelectorAll("[data-term-tab]").forEach((btn) => btn.addEventListener("click", () => {
+    localStorage.setItem(TERM_TAB_KEY, btn.dataset.termTab);
+    renderSchedule();
+  }));
+  el.querySelector("#btn-add-term").addEventListener("click", openAddTermModal);
+  const t = termById(sel);
+  document.getElementById("term-dates").textContent = t ? `${fmtDate(t.start)} – ${fmtDate(t.end)} · ${coursesForTerm(t.id).length} classes` : "";
+}
+
 function renderSchedule() {
-  const courses = store.get(KEYS.courses, []);
+  renderTermTabs();
+  renderTermPill();
+  const termId = selectedTermId();
+  const courses = coursesForTerm(termId);
 
   // ---- week grid ----
   // Fit the grid to the actual classes (whole hours, 8 AM–6 PM by default).
@@ -264,7 +355,9 @@ function renderSchedule() {
     <div>${hourRows}</div>
     ${colsHtml}
   </div>`;
-  document.getElementById("schedule-week").innerHTML = grid;
+  document.getElementById("schedule-week").innerHTML = allMeetings.length
+    ? grid
+    : `<div class="empty-state">No scheduled classes in this term yet. Use + Add class.</div>`;
 
   // ---- list view ----
   const listHtml = courses.map((c) => {
@@ -277,17 +370,59 @@ function renderSchedule() {
         <div class="row-sub">${escapeHtml(c.instructor || "")}${c.credits ? " · " + c.credits + " credits" : ""}</div>
         <div class="row-sub">${meetingLines}</div>
       </div>
-      <button class="icon-btn" data-del-course="${c.code}" title="Remove">🗑</button>
+      <button class="icon-btn" data-del-course="${escapeHtml(c.code)}" title="Remove">🗑</button>
     </div>`;
   }).join("");
-  document.getElementById("schedule-list").innerHTML = listHtml || `<div class="empty-state">No classes yet.</div>`;
+  document.getElementById("schedule-list").innerHTML = listHtml || `<div class="empty-state">No classes in this term yet.
+      <div style="margin-top:10px"><button class="btn-danger btn-sm" id="btn-del-term">Delete this term</button></div></div>`;
 
   document.querySelectorAll("[data-del-course]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const remaining = store.get(KEYS.courses, []).filter((c) => c.code !== btn.dataset.delCourse);
+      const remaining = store.get(KEYS.courses, []).filter((c) => !(c.code === btn.dataset.delCourse && c.term === termId));
       store.set(KEYS.courses, remaining);
       renderSchedule();
       toast("Class removed");
+    });
+  });
+  const delTerm = document.getElementById("btn-del-term");
+  if (delTerm) delTerm.addEventListener("click", () => {
+    const t = termById(termId);
+    if (!t || !confirm(`Delete the empty term "${t.name}"?`)) return;
+    store.set(KEYS.terms, store.get(KEYS.terms, []).filter((x) => x.id !== termId));
+    localStorage.removeItem(TERM_TAB_KEY);
+    renderSchedule();
+    toast("Term deleted");
+  });
+}
+
+function openAddTermModal() {
+  modal.open("New term", `
+    <div class="form-field"><label>Name</label><input id="f-term-name" placeholder="e.g. Fall 2027" /></div>
+    <div class="form-row">
+      <div class="form-field"><label>Starts</label><input id="f-term-start" type="date" /></div>
+      <div class="form-field"><label>Ends</label><input id="f-term-end" type="date" /></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="f-cancel">Cancel</button>
+      <button class="btn-primary" id="f-save">Create term</button>
+    </div>
+  `, (body) => {
+    body.querySelector("#f-cancel").addEventListener("click", () => modal.close());
+    body.querySelector("#f-save").addEventListener("click", () => {
+      const name = body.querySelector("#f-term-name").value.trim();
+      const start = body.querySelector("#f-term-start").value;
+      const end = body.querySelector("#f-term-end").value;
+      if (!name || !start || !end) { toast("Name, start and end are required"); return; }
+      if (end < start) { toast("End date is before the start date"); return; }
+      const terms = store.get(KEYS.terms, []);
+      let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "term";
+      if (terms.some((t) => t.id === id)) id += "-" + uid().slice(-4);
+      terms.push({ id, name, start, end });
+      store.set(KEYS.terms, terms);
+      localStorage.setItem(TERM_TAB_KEY, id);
+      modal.close();
+      renderSchedule();
+      toast(`${name} created`);
     });
   });
 }
@@ -303,7 +438,10 @@ document.querySelectorAll("#schedule-mode .chip").forEach((chip) => {
 });
 
 document.getElementById("btn-add-course").addEventListener("click", () => {
-  modal.open("Add class", `
+  const termId = selectedTermId();
+  const term = termById(termId);
+  if (!term) { toast("Create a term first"); return; }
+  modal.open(`Add class to ${term.name}`, `
     <div class="form-row">
       <div class="form-field"><label>Code</label><input id="f-code" placeholder="e.g. COSC 1300" /></div>
       <div class="form-field"><label>Credits</label><input id="f-credits" type="number" step="0.5" value="3" /></div>
@@ -333,8 +471,9 @@ document.getElementById("btn-add-course").addEventListener("click", () => {
       if (!code || !title) { toast("Code and title are required"); return; }
       const day = Number(body.querySelector("#f-day").value);
       const courses = store.get(KEYS.courses, []);
+      if (courses.some((c) => c.code === code && c.term === termId)) { toast(`${code} is already in ${term.name}`); return; }
       const palette = ["#D1495B", "#3D9A83", "#C24E7A", "#3D8FB4", "#E8A33D", "#6FA96F", "#9B6FB4", "#5B7FD6"];
-      const color = palette[courses.length % palette.length];
+      const color = palette[coursesForTerm(termId).length % palette.length];
       const meetings = day === 0 ? [] : [{
         day, start: body.querySelector("#f-start").value, end: body.querySelector("#f-end").value,
         room: body.querySelector("#f-room").value.trim() || "TBD",
@@ -343,12 +482,12 @@ document.getElementById("btn-add-course").addEventListener("click", () => {
       courses.push({
         code, title, instructor: body.querySelector("#f-instructor").value.trim(),
         credits: Number(body.querySelector("#f-credits").value) || 0,
-        color, online: day === 0, meetings,
+        color, online: day === 0, meetings, term: termId,
       });
       store.set(KEYS.courses, courses);
       modal.close();
       renderSchedule();
-      toast("Class added");
+      toast(`Class added to ${term.name}`);
     });
   });
 });
@@ -402,12 +541,11 @@ function renderWork() {
 }
 
 document.getElementById("btn-add-work").addEventListener("click", () => {
-  const courses = store.get(KEYS.courses, []);
   modal.open("Add task or exam", `
     <div class="form-field"><label>Title</label><input id="f-title" placeholder="e.g. Lab 3 report" /></div>
     <div class="form-row">
       <div class="form-field"><label>Course</label>
-        <select id="f-course"><option value="">General</option>${courses.map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`).join("")}</select>
+        <select id="f-course"><option value="">General</option>${termOptionGroupsHtml()}</select>
       </div>
       <div class="form-field"><label>Type</label><select id="f-type"><option value="assignment">Assignment</option><option value="exam">Exam</option></select></div>
     </div>
@@ -479,9 +617,8 @@ function renderNotes() {
     renderNotes();
   }));
 
-  const courses = store.get(KEYS.courses, []);
   const courseSelect = document.getElementById("note-course");
-  courseSelect.innerHTML = `<option value="">General</option>` + courses.map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`).join("");
+  courseSelect.innerHTML = `<option value="">General</option>` + termOptionGroupsHtml();
 
   loadActiveNote();
 }
@@ -929,6 +1066,7 @@ document.getElementById("import-file").addEventListener("change", (e) => {
       Object.entries(KEYS).forEach(([name, key]) => {
         if (data[name] !== undefined) store.set(key, data[name]);
       });
+      normalizeTermData();
       toast("Backup imported");
       goto("dashboard");
       applyTheme();
@@ -939,10 +1077,16 @@ document.getElementById("import-file").addEventListener("change", (e) => {
   reader.readAsText(file);
 });
 document.getElementById("btn-reset-schedule").addEventListener("click", () => {
-  if (confirm(`Replace your current class schedule with the ${TERM_INFO.name} default? This won't touch tasks, notes, or flashcards.`)) {
-    store.set(KEYS.courses, SEED_COURSES);
-    store.set(KEYS.term, TERM_INFO.name);
-    toast("Schedule reset");
+  const names = SEED_TERMS.map((t) => t.name).join(" and ");
+  if (confirm(`Restore the ${names} class lists to their defaults? Terms you created yourself, and your tasks, notes and flashcards, aren't touched.`)) {
+    const seedIds = SEED_TERMS.map((t) => t.id);
+    const terms = store.get(KEYS.terms, []).filter((t) => !seedIds.includes(t.id));
+    terms.push(...SEED_TERMS.map(({ courses: _c, ...meta }) => meta));
+    const kept = store.get(KEYS.courses, []).filter((c) => !seedIds.includes(c.term));
+    SEED_TERMS.forEach((t) => kept.push(...t.courses.map((c) => ({ ...c, term: t.id }))));
+    store.set(KEYS.terms, terms);
+    store.set(KEYS.courses, kept);
+    toast("Default schedules restored");
     renderSchedule();
   }
 });
