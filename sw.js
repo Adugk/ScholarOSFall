@@ -1,6 +1,6 @@
 /* Bump CACHE_VERSION every time you deploy a change you want
    installed devices to pick up. Old caches are cleared automatically. */
-const CACHE_VERSION = "desk-v3";
+const CACHE_VERSION = "desk-v4";
 const ASSETS = [
   "./",
   "./index.html",

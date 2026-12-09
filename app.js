@@ -5,7 +5,7 @@
    (as an installed PWA) and on Windows in any modern browser.
    ============================================================ */
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 
 const KEYS = {
   courses: "desk.courses",
@@ -17,6 +17,7 @@ const KEYS = {
   goals: "desk.goals",
   focusLog: "desk.focusLog",
   settings: "desk.settings",
+  term: "desk.term",
 };
 
 const DAY_NAMES = ["", "Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -87,6 +88,17 @@ function initData() {
   if (store.get(KEYS.settings, null) === null) {
     store.set(KEYS.settings, { theme: "system", focusLen: 25, breakLen: 5 });
   }
+  ensureCurrentTerm();
+}
+
+/* New term rollout: if this device still has last term's classes,
+   swap in the new term's schedule once. Tasks, notes, flashcards,
+   habits and goals are left alone. */
+function ensureCurrentTerm() {
+  if (store.get(KEYS.term, null) === TERM_INFO.name) return false;
+  store.set(KEYS.courses, SEED_COURSES);
+  store.set(KEYS.term, TERM_INFO.name);
+  return true;
 }
 
 /* ============================================================
@@ -220,7 +232,13 @@ function renderSchedule() {
   const courses = store.get(KEYS.courses, []);
 
   // ---- week grid ----
-  const startHour = 8, endHour = 18;
+  // Fit the grid to the actual classes (whole hours, 8 AM–6 PM by default).
+  let startHour = 8, endHour = 18;
+  const allMeetings = courses.flatMap((c) => c.meetings || []);
+  if (allMeetings.length) {
+    startHour = Math.min(...allMeetings.map((m) => Number(m.start.split(":")[0])));
+    endHour = Math.max(...allMeetings.map((m) => { const [h, mm] = m.end.split(":").map(Number); return mm > 0 ? h + 1 : h; }));
+  }
   let hourRows = "";
   for (let h = startHour; h < endHour; h++) {
     hourRows += `<div class="wg-hour">${timeLabel(String(h).padStart(2, "0") + ":00")}</div>`;
@@ -921,8 +939,9 @@ document.getElementById("import-file").addEventListener("change", (e) => {
   reader.readAsText(file);
 });
 document.getElementById("btn-reset-schedule").addEventListener("click", () => {
-  if (confirm("Replace your current class schedule with the Fall 2026 default? This won't touch tasks, notes, or flashcards.")) {
+  if (confirm(`Replace your current class schedule with the ${TERM_INFO.name} default? This won't touch tasks, notes, or flashcards.`)) {
     store.set(KEYS.courses, SEED_COURSES);
+    store.set(KEYS.term, TERM_INFO.name);
     toast("Schedule reset");
     renderSchedule();
   }

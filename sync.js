@@ -46,10 +46,15 @@ function collectSyncPayload() {
 }
 function applySyncPayload(payload) {
   isApplyingRemote = true;
+  // Cloud data saved during an older term still carries that term's
+  // classes — keep this device's current-term schedule instead.
+  const oldTerm = payload.term !== TERM_INFO.name;
   Object.entries(KEYS).forEach(([name, key]) => {
+    if (oldTerm && (name === "courses" || name === "term")) return;
     if (payload[name] !== undefined) store.set(key, payload[name]);
   });
   isApplyingRemote = false;
+  if (oldTerm) scheduleSyncPush(); // upload the new term's schedule
 }
 
 async function pushSync(showFeedback) {

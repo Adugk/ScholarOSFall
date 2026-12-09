@@ -4,7 +4,7 @@ A personal student productivity PWA: weekly class schedule, assignment/exam
 tracker, notes, flashcards (spaced repetition), a focus timer, and habit/goal
 tracking. Vanilla HTML/CSS/JS — no build step, no backend, no dependencies.
 
-Your Fall 2026 Durham College schedule is pre-loaded from your registration
+Your Winter 2027 Durham College schedule is pre-loaded from your registration
 PDF. Everything else (tasks, notes, flashcards, habits) starts empty and is
 yours to fill in.
 
@@ -113,7 +113,7 @@ index.html      — app shell + all view markup
 styles.css      — design tokens + responsive layout (sidebar on desktop, bottom tab bar on iPhone)
 app.js          — all app logic: storage, routing, and each feature module
 sync.js         — optional Supabase cross-device sync (safe to ignore if you skip Option A above)
-data.js         — seed data (your Fall 2026 schedule); only used on first launch
+data.js         — seed data (your Winter 2027 schedule); only used on first launch
 manifest.json   — PWA metadata (name, icons, colors)
 sw.js           — service worker for offline support + update handling
 icons/          — home-screen icons
@@ -122,7 +122,7 @@ icons/          — home-screen icons
 ## What's in v1
 
 - **Dashboard** — today's classes, upcoming due items, quick stats, week-at-a-glance
-- **Schedule** — your real Fall 2026 timetable as a week grid or list; add/remove classes
+- **Schedule** — your real Winter 2027 timetable as a week grid or list; add/remove classes
 - **Work** — assignment & exam tracker with due dates, priority, and filters
 - **Notes** — per-course notes with autosave
 - **Flashcards** — decks + cards with a simplified spaced-repetition (Leitner) review queue
