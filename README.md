@@ -119,6 +119,20 @@ sw.js           — service worker for offline support + update handling
 icons/          — home-screen icons
 ```
 
+## Desk Cloud (v1.3)
+
+Settings → **Desk Cloud** → "Set up on this device". Then on your other device, paste the sync code.
+
+- **D2L / DC Connect:** paste your DC Connect calendar *Subscribe* link (All Calendars and Tasks).
+  New assignments, quizzes and due-date changes show up in Work with a D2L badge, checked every 30 min.
+- **Notifications:** "Turn on for this device" (on iPhone, open Desk from the Home Screen first).
+  New D2L items, due in 24 h / 2 h, exam in 3 days, class in 15 min, 7:30 AM summary,
+  6 PM overdue nudge, Sunday weekly preview, 9 PM habit check-in. Each can be switched off.
+- **Study Room:** ask Claude in a Study Room chat to "send this to Desk". Notes, flashcard decks
+  and quizzes arrive filed under their course (Flashcards → Quizzes for quizzes).
+
+Backend source lives in `cloud/`.
+
 ## What's in v1
 
 - **Dashboard** — today's classes, upcoming due items, quick stats, week-at-a-glance

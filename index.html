@@ -148,6 +148,7 @@
               <span class="muted">Notes</span>
               <button class="btn-primary btn-sm" id="btn-add-note">+ New</button>
             </div>
+            <select id="notes-filter" class="select-course notes-filter"></select>
             <div id="notes-list" class="stack"></div>
           </div>
           <div class="card notes-editor" id="notes-editor-card">
@@ -191,10 +192,12 @@
           <div class="toolbar-tabs" id="cards-tabs">
             <button class="chip is-active" data-cardview="study">Study</button>
             <button class="chip" data-cardview="manage">Manage decks</button>
+            <button class="chip" data-cardview="quizzes">Quizzes</button>
           </div>
         </div>
         <div id="cards-study" class="card cards-study"></div>
         <div id="cards-manage" class="card" hidden></div>
+        <div id="cards-quizzes" class="card" hidden></div>
       </section>
 
       <!-- ============ FOCUS (pomodoro) ============ -->
@@ -245,27 +248,12 @@
       <!-- ============ SETTINGS ============ -->
       <section class="view" id="view-settings">
         <div class="card">
-          <div class="card-head"><h2>Cross-device sync</h2></div>
-          <p class="muted">Optional: link your iPhone and PC through a free Supabase project so tasks, notes, flashcards, habits, and goals stay in sync automatically — no manual export needed once this is set up.</p>
-          <div class="form-field"><label>Supabase Project URL</label><input id="sync-url" placeholder="https://xxxx.supabase.co" /></div>
-          <div class="form-field"><label>Supabase anon public key</label><input id="sync-anon" placeholder="eyJhbGciOi..." /></div>
-          <div class="form-field">
-            <label>Sync code (must match on every device you link)</label>
-            <div style="display:flex;gap:8px;">
-              <input id="sync-code" placeholder="e.g. adonay-fall26-x7q2" style="flex:1" />
-              <button class="btn-secondary btn-sm" id="btn-gen-code">Generate</button>
-            </div>
-          </div>
-          <div class="settings-row">
-            <button class="btn-primary btn-sm" id="btn-sync-save">Save &amp; connect</button>
-            <button class="btn-secondary btn-sm" id="btn-sync-push">Push now</button>
-            <button class="btn-secondary btn-sm" id="btn-sync-pull">Pull now</button>
-          </div>
-          <p class="muted" id="sync-status">Not connected.</p>
+          <div class="card-head"><h2>Desk Cloud</h2></div>
+          <div id="cloud-settings"></div>
         </div>
         <div class="card">
           <div class="card-head"><h2>Data</h2></div>
-          <p class="muted">Everything lives on this device (localStorage). Use export/import to move data between your iPhone and your PC, or to keep a backup.</p>
+          <p class="muted">Everything is saved on this device, and in Desk Cloud when it is on. Export a backup any time.</p>
           <div class="settings-row">
             <button class="btn-secondary" id="btn-export">Export backup (.json)</button>
             <button class="btn-secondary" id="btn-import">Import backup</button>
@@ -311,7 +299,6 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="data.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>

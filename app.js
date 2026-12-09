@@ -5,7 +5,7 @@
    (as an installed PWA) and on Windows in any modern browser.
    ============================================================ */
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 
 const KEYS = {
   courses: "desk.courses",
@@ -18,6 +18,7 @@ const KEYS = {
   focusLog: "desk.focusLog",
   settings: "desk.settings",
   terms: "desk.terms",
+  quizzes: "desk.quizzes",
 };
 const LEGACY_TERM_KEY = "desk.term";   // set by v1.1 when it swapped Fall for Winter
 const TERM_TAB_KEY = "desk.ui.termTab"; // which term tab is open (this device only)
@@ -69,6 +70,17 @@ function escapeHtml(str) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[c]));
 }
+function sourceBadge(source) {
+  if (source === "d2l") return ` <span class="src-badge src-d2l">D2L</span>`;
+  if (source === "study_room") return ` <span class="src-badge src-sr">Study Room</span>`;
+  return "";
+}
+// Course filter <select> options: every course code that appears in the given items.
+function courseFilterOptions(items, selected) {
+  const codes = [...new Set(items.map((x) => x.courseCode || ""))].sort();
+  return `<option value="*">All courses</option>` + codes.map((c) =>
+    `<option value="${escapeHtml(c)}"${c === selected ? " selected" : ""}>${escapeHtml(c || "General")}</option>`).join("");
+}
 function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -86,6 +98,7 @@ function initData() {
   if (store.get(KEYS.habits, null) === null) store.set(KEYS.habits, SEED_HABITS);
   if (store.get(KEYS.goals, null) === null) store.set(KEYS.goals, SEED_GOALS);
   if (store.get(KEYS.focusLog, null) === null) store.set(KEYS.focusLog, []);
+  if (store.get(KEYS.quizzes, null) === null) store.set(KEYS.quizzes, []);
   if (store.get(KEYS.settings, null) === null) {
     store.set(KEYS.settings, { theme: "system", focusLen: 25, breakLen: 5 });
   }
@@ -195,7 +208,9 @@ const VIEW_TITLES = {
 
 let currentView = "dashboard";
 function goto(view) {
+  if (!document.getElementById(`view-${view}`)) view = "dashboard";
   currentView = view;
+  if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("is-active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${view}`));
   document.getElementById("view-title").textContent = VIEW_TITLES[view] || view;
@@ -291,7 +306,7 @@ function dueRowHtml(a) {
   return `<div class="row-item ${overdue ? "is-overdue" : ""}">
     <div class="row-main">
       <div class="row-title">${escapeHtml(a.title)}</div>
-      <div class="row-sub">${escapeHtml(a.courseCode || "")} · ${when} · ${fmtDate(a.dueDate)}</div>
+      <div class="row-sub">${escapeHtml(a.courseCode || "")} · ${when} · ${fmtDate(a.dueDate)}${a.dueTime ? " " + timeLabel(a.dueTime) : ""}</div>
     </div>
     <span class="row-tag" style="background:${tagBg};color:${tagColor}">${a.type === "exam" ? "Exam" : "Task"}</span>
   </div>`;
@@ -510,15 +525,15 @@ function renderWork() {
   if (workFilter === "open") items = items.filter((a) => !a.completed);
   if (workFilter === "exam") items = items.filter((a) => a.type === "exam");
   if (workFilter === "done") items = items.filter((a) => a.completed);
-  items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  items.sort((a, b) => (a.dueDate + (a.dueTime || "23:59")).localeCompare(b.dueDate + (b.dueTime || "23:59")));
 
   const html = items.map((a) => {
     const overdue = !a.completed && daysUntil(a.dueDate) < 0;
     return `<div class="row-item ${a.completed ? "is-done" : ""} ${overdue ? "is-overdue" : ""}">
       <button class="row-check ${a.completed ? "checked" : ""}" data-toggle="${a.id}" title="Mark ${a.completed ? "not done" : "done"}"></button>
       <div class="row-main">
-        <div class="row-title">${escapeHtml(a.title)}</div>
-        <div class="row-sub">${escapeHtml(a.courseCode || "General")} · Due ${fmtDate(a.dueDate)}${a.priority ? " · " + a.priority + " priority" : ""}</div>
+        <div class="row-title">${escapeHtml(a.title)}${sourceBadge(a.source)}</div>
+        <div class="row-sub">${escapeHtml(a.courseCode || "General")} · Due ${fmtDate(a.dueDate)}${a.dueTime ? " " + timeLabel(a.dueTime) : ""}${a.priority ? " · " + a.priority + " priority" : ""}${a.url ? ` · <a href="${escapeHtml(a.url)}" target="_blank" rel="noopener">Open in DC Connect</a>` : ""}</div>
       </div>
       <span class="row-tag" style="background:${a.type === "exam" ? "var(--red-soft)" : "var(--amber-soft)"};color:${a.type === "exam" ? "var(--red)" : "#946A17"}">${a.type === "exam" ? "Exam" : "Task"}</span>
       <div class="row-actions"><button class="icon-btn" data-del="${a.id}">🗑</button></div>
@@ -598,8 +613,14 @@ function noteHtml(note) {
   return "";
 }
 
+let notesCourseFilter = "*";
 function renderNotes() {
-  const notes = store.get(KEYS.notes, []).slice().sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  const allNotes = store.get(KEYS.notes, []);
+  const filterEl = document.getElementById("notes-filter");
+  filterEl.innerHTML = courseFilterOptions(allNotes, notesCourseFilter);
+  filterEl.value = notesCourseFilter;
+  const notes = allNotes.filter((n) => notesCourseFilter === "*" || (n.courseCode || "") === notesCourseFilter)
+    .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   if (!activeNoteId && notes.length) activeNoteId = notes[0].id;
 
   document.getElementById("notes-list").innerHTML = notes.map((n) => `
@@ -607,7 +628,7 @@ function renderNotes() {
       <span class="note-item-dot" style="background:${noteColor(n.courseCode)}"></span>
       <span class="note-item-text">
         ${escapeHtml(n.title || "Untitled")}
-        <span class="note-item-sub">${escapeHtml(n.courseCode || "General")}</span>
+        <span class="note-item-sub">${escapeHtml(n.courseCode || "General")}${n.source === "study_room" ? " · Study Room" : ""}</span>
       </span>
     </div>`).join("") || `<div class="empty-state">No notes yet.</div>`;
 
@@ -661,6 +682,7 @@ document.getElementById("note-course").addEventListener("change", () => {
   document.getElementById("notes-editor-card").style.borderLeftColor = noteColor(document.getElementById("note-course").value);
   saveActiveNote();
 });
+document.getElementById("notes-filter").addEventListener("change", (e) => { notesCourseFilter = e.target.value; renderNotes(); });
 document.getElementById("btn-add-note").addEventListener("click", () => {
   const notes = store.get(KEYS.notes, []);
   const note = { id: uid(), title: "Untitled note", bodyHtml: "", courseCode: "", updatedAt: new Date().toISOString() };
@@ -718,6 +740,8 @@ document.querySelectorAll("#cards-tabs .chip").forEach((chip) => {
     const view = chip.dataset.cardview;
     document.getElementById("cards-study").hidden = view !== "study";
     document.getElementById("cards-manage").hidden = view !== "manage";
+    document.getElementById("cards-quizzes").hidden = view !== "quizzes";
+    if (view === "quizzes") renderQuizzes();
     if (view === "manage") renderDeckManager();
   });
 });
@@ -726,6 +750,100 @@ function renderCards() {
   buildStudyQueue();
   renderStudyCard();
   renderDeckManager();
+  if (!document.getElementById("cards-quizzes").hidden) renderQuizzes();
+}
+
+/* ============================================================
+   QUIZZES (made in Study Room, taken here)
+   quiz = { id, title, courseCode, questions:[{q, options[], answer, explanation}], attempts:[{date, score, total}] }
+   ============================================================ */
+let quizzesCourseFilter = "*";
+let activeQuiz = null; // { id, index, answers: [] }
+
+function renderQuizzes() {
+  const el = document.getElementById("cards-quizzes");
+  if (activeQuiz) { renderQuizQuestion(); return; }
+  const all = store.get(KEYS.quizzes, []);
+  const quizzes = all.filter((q) => quizzesCourseFilter === "*" || (q.courseCode || "") === quizzesCourseFilter)
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  el.innerHTML = `
+    <div class="toolbar toolbar-tight"><h2>Quizzes</h2>
+      <select id="quizzes-filter" class="select-course">${courseFilterOptions(all, quizzesCourseFilter)}</select></div>
+    <div class="stack">
+      ${quizzes.map((q) => {
+        const best = (q.attempts || []).reduce((m, a) => Math.max(m, Math.round((a.score / a.total) * 100)), -1);
+        return `<div class="deck-row">
+          <div>${q.courseCode ? `<span class="course-tag" style="background:${noteColor(q.courseCode)}">${escapeHtml(q.courseCode)}</span> ` : ""}<b>${escapeHtml(q.title)}</b>
+            <span class="muted">· ${q.questions.length} questions${best >= 0 ? ` · best ${best}%` : ""}</span></div>
+          <div class="row-actions">
+            <button class="btn-primary btn-sm" data-start-quiz="${q.id}">${best >= 0 ? "Retake" : "Start"}</button>
+            <button class="icon-btn" data-del-quiz="${q.id}">🗑</button>
+          </div>
+        </div>`;
+      }).join("") || `<div class="empty-state">No quizzes yet. In a Study Room chat, ask Claude to "make a quiz and send it to Desk".</div>`}
+    </div>`;
+  document.getElementById("quizzes-filter").addEventListener("change", (e) => { quizzesCourseFilter = e.target.value; renderQuizzes(); });
+  el.querySelectorAll("[data-start-quiz]").forEach((b) => b.addEventListener("click", () => {
+    activeQuiz = { id: b.dataset.startQuiz, index: 0, answers: [] };
+    renderQuizQuestion();
+  }));
+  el.querySelectorAll("[data-del-quiz]").forEach((b) => b.addEventListener("click", () => {
+    if (!confirm("Delete this quiz?")) return;
+    store.set(KEYS.quizzes, store.get(KEYS.quizzes, []).filter((q) => q.id !== b.dataset.delQuiz));
+    renderQuizzes();
+  }));
+}
+
+function renderQuizQuestion() {
+  const el = document.getElementById("cards-quizzes");
+  const quiz = store.get(KEYS.quizzes, []).find((q) => q.id === activeQuiz.id);
+  if (!quiz) { activeQuiz = null; renderQuizzes(); return; }
+  const i = activeQuiz.index;
+  if (i >= quiz.questions.length) {
+    const score = activeQuiz.answers.filter((a, k) => a === quiz.questions[k].answer).length;
+    const total = quiz.questions.length;
+    const list = store.get(KEYS.quizzes, []);
+    const stored = list.find((q) => q.id === quiz.id);
+    stored.attempts = [...(stored.attempts || []), { date: todayISO(), score, total }];
+    store.set(KEYS.quizzes, list);
+    const missed = quiz.questions.map((q, k) => ({ q, k })).filter(({ q, k }) => activeQuiz.answers[k] !== q.answer);
+    el.innerHTML = `
+      <div class="quiz-result"><div class="quiz-score">${Math.round((score / total) * 100)}%</div>
+        <div class="muted">${score} of ${total} correct · ${escapeHtml(quiz.title)}</div></div>
+      ${missed.length ? `<h3 class="settings-sub">Review what you missed</h3>${missed.map(({ q, k }) => `
+        <div class="quiz-review"><b>${escapeHtml(q.q)}</b><br/>
+          <span class="bad-text">Your answer: ${escapeHtml(q.options[activeQuiz.answers[k]] ?? "—")}</span><br/>
+          <span class="good-text">Correct: ${escapeHtml(q.options[q.answer])}</span>
+          ${q.explanation ? `<div class="muted">${escapeHtml(q.explanation)}</div>` : ""}</div>`).join("")}` : `<p class="muted">Perfect score.</p>`}
+      <div class="modal-actions"><button class="btn-secondary" id="quiz-back">Back to quizzes</button><button class="btn-primary" id="quiz-again">Retake</button></div>`;
+    document.getElementById("quiz-back").addEventListener("click", () => { activeQuiz = null; renderQuizzes(); });
+    document.getElementById("quiz-again").addEventListener("click", () => { activeQuiz = { id: quiz.id, index: 0, answers: [] }; renderQuizQuestion(); });
+    return;
+  }
+  const q = quiz.questions[i];
+  const picked = activeQuiz.answers[i];
+  const answered = picked !== undefined;
+  el.innerHTML = `
+    <span class="deck-pill">${escapeHtml(quiz.title)} · ${i + 1} / ${quiz.questions.length}</span>
+    <div class="quiz-q">${escapeHtml(q.q)}</div>
+    <div class="quiz-options">
+      ${q.options.map((o, k) => {
+        let cls = "";
+        if (answered && k === q.answer) cls = "is-correct";
+        else if (answered && k === picked) cls = "is-wrong";
+        return `<button class="quiz-opt ${cls}" data-opt="${k}" ${answered ? "disabled" : ""}>${escapeHtml(o)}</button>`;
+      }).join("")}
+    </div>
+    ${answered ? `<div class="quiz-expl ${picked === q.answer ? "good-text" : "bad-text"}">${picked === q.answer ? "Correct." : "Not quite."} ${escapeHtml(q.explanation || "")}</div>
+      <div class="modal-actions"><button class="btn-secondary" id="quiz-quit">Quit</button><button class="btn-primary" id="quiz-next">${i + 1 < quiz.questions.length ? "Next" : "See score"}</button></div>`
+      : `<div class="modal-actions"><button class="btn-secondary" id="quiz-quit">Quit</button></div>`}`;
+  el.querySelectorAll("[data-opt]").forEach((b) => b.addEventListener("click", () => {
+    activeQuiz.answers[i] = Number(b.dataset.opt);
+    renderQuizQuestion();
+  }));
+  document.getElementById("quiz-quit").addEventListener("click", () => { activeQuiz = null; renderQuizzes(); });
+  const next = document.getElementById("quiz-next");
+  if (next) next.addEventListener("click", () => { activeQuiz.index += 1; renderQuizQuestion(); });
 }
 
 function buildStudyQueue() {
@@ -778,17 +896,22 @@ function gradeCard(card, knew) {
   renderStudyCard();
 }
 
+let decksCourseFilter = "*";
 function renderDeckManager() {
-  const decks = store.get(KEYS.decks, []);
+  const allDecks = store.get(KEYS.decks, []);
+  const decks = allDecks.filter((d) => decksCourseFilter === "*" || (d.courseCode || "") === decksCourseFilter)
+    .sort((a, b) => (a.courseCode || "~").localeCompare(b.courseCode || "~") || a.name.localeCompare(b.name));
   const cards = store.get(KEYS.cards, []);
   const el = document.getElementById("cards-manage");
   el.innerHTML = `
-    <div class="toolbar toolbar-tight"><h2>Decks</h2><button class="btn-primary btn-sm" id="btn-add-deck">+ New deck</button></div>
+    <div class="toolbar toolbar-tight"><h2>Decks</h2>
+      <div class="row-actions"><select id="decks-filter" class="select-course">${courseFilterOptions(allDecks, decksCourseFilter)}</select>
+      <button class="btn-primary btn-sm" id="btn-add-deck">+ New deck</button></div></div>
     <div class="stack" id="deck-rows">
       ${decks.map((d) => {
         const count = cards.filter((c) => c.deckId === d.id).length;
         return `<div class="deck-row">
-          <div><b>${escapeHtml(d.name)}</b> <span class="muted">· ${count} cards</span></div>
+          <div>${d.courseCode ? `<span class="course-tag" style="background:${noteColor(d.courseCode)}">${escapeHtml(d.courseCode)}</span> ` : ""}<b>${escapeHtml(d.name)}</b> <span class="muted">· ${count} cards</span>${sourceBadge(d.source)}</div>
           <div class="row-actions">
             <button class="btn-secondary btn-sm" data-add-card="${d.id}">+ Card</button>
             <button class="icon-btn" data-del-deck="${d.id}">🗑</button>
@@ -797,9 +920,11 @@ function renderDeckManager() {
       }).join("") || `<div class="empty-state">No decks yet — add one to start.</div>`}
     </div>
   `;
+  document.getElementById("decks-filter").addEventListener("change", (e) => { decksCourseFilter = e.target.value; renderDeckManager(); });
   document.getElementById("btn-add-deck").addEventListener("click", () => {
     modal.open("New deck", `
-      <div class="form-field"><label>Deck name</label><input id="f-name" placeholder="e.g. COSC 1200 — Chapter 3" /></div>
+      <div class="form-field"><label>Deck name</label><input id="f-name" placeholder="e.g. Chapter 3 — Inheritance" /></div>
+      <div class="form-field"><label>Course</label><select id="f-course"><option value="">General</option>${termOptionGroupsHtml()}</select></div>
       <div class="modal-actions"><button class="btn-secondary" id="f-cancel">Cancel</button><button class="btn-primary" id="f-save">Create</button></div>
     `, (body) => {
       body.querySelector("#f-cancel").addEventListener("click", () => modal.close());
@@ -807,7 +932,7 @@ function renderDeckManager() {
         const name = body.querySelector("#f-name").value.trim();
         if (!name) return;
         const list = store.get(KEYS.decks, []);
-        list.push({ id: uid(), name });
+        list.push({ id: uid(), name, courseCode: body.querySelector("#f-course").value });
         store.set(KEYS.decks, list);
         modal.close();
         renderDeckManager();
@@ -1099,7 +1224,8 @@ initData();
 applyTheme();
 refreshTimerSettingsFromStore();
 renderFocusLog();
-goto("dashboard");
+goto((location.hash || "#dashboard").slice(1));
+window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== currentView) goto(v); });
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
