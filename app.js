@@ -5,7 +5,7 @@
    (as an installed PWA) and on Windows in any modern browser.
    ============================================================ */
 
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 
 const KEYS = {
   courses: "desk.courses",
@@ -614,7 +614,9 @@ function noteHtml(note) {
 }
 
 let notesCourseFilter = "*";
-function renderNotes() {
+// reloadEditor=false: only redraw the list (used by autosave, so the
+// cursor stays where you're typing).
+function renderNotes(reloadEditor = true) {
   const allNotes = store.get(KEYS.notes, []);
   const filterEl = document.getElementById("notes-filter");
   filterEl.innerHTML = courseFilterOptions(allNotes, notesCourseFilter);
@@ -633,15 +635,23 @@ function renderNotes() {
     </div>`).join("") || `<div class="empty-state">No notes yet.</div>`;
 
   document.querySelectorAll("[data-note]").forEach((el) => el.addEventListener("click", () => {
+    flushNoteSave();
     activeNoteId = el.dataset.note;
-    loadActiveNote();
     renderNotes();
   }));
 
+  if (!reloadEditor) return;
+  // Don't yank the editor out from under you if a background sync redraws the page mid-typing.
+  const editing = ["note-body", "note-title"].includes(document.activeElement && document.activeElement.id);
+  if (editing && document.getElementById("note-body").dataset.noteId === (activeNoteId || "")) return;
+
   const courseSelect = document.getElementById("note-course");
   courseSelect.innerHTML = `<option value="">General</option>` + termOptionGroupsHtml();
-
   loadActiveNote();
+}
+
+function flushNoteSave() {
+  if (noteSaveTimer) { clearTimeout(noteSaveTimer); noteSaveTimer = null; saveActiveNote(); }
 }
 
 function loadActiveNote() {
@@ -649,6 +659,8 @@ function loadActiveNote() {
   const note = notes.find((n) => n.id === activeNoteId);
   document.getElementById("note-title").value = note ? note.title : "";
   document.getElementById("note-body").innerHTML = noteHtml(note);
+  document.getElementById("note-body").dataset.noteId = note ? note.id : "";
+  document.getElementById("btn-del-note").hidden = !note;
   document.getElementById("note-course").value = note ? note.courseCode || "" : "";
   document.getElementById("note-saved-at").textContent = note && note.updatedAt ? `Saved ${new Date(note.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
   document.getElementById("notes-editor-card").style.borderLeftColor = note ? noteColor(note.courseCode) : "var(--line)";
@@ -656,7 +668,7 @@ function loadActiveNote() {
 
 function scheduleNoteSave() {
   clearTimeout(noteSaveTimer);
-  noteSaveTimer = setTimeout(saveActiveNote, 400);
+  noteSaveTimer = setTimeout(() => { noteSaveTimer = null; saveActiveNote(); }, 400);
 }
 function saveActiveNote() {
   let notes = store.get(KEYS.notes, []);
@@ -674,8 +686,20 @@ function saveActiveNote() {
   store.set(KEYS.notes, notes);
   document.getElementById("note-saved-at").textContent = `Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   document.getElementById("notes-editor-card").style.borderLeftColor = noteColor(courseCode);
-  renderNotes();
+  document.getElementById("note-body").dataset.noteId = activeNoteId;
+  document.getElementById("btn-del-note").hidden = false;
+  renderNotes(false);
 }
+
+document.getElementById("btn-del-note").addEventListener("click", () => {
+  const note = store.get(KEYS.notes, []).find((n) => n.id === activeNoteId);
+  if (!note || !confirm(`Delete "${note.title || "Untitled"}"? This can't be undone.`)) return;
+  clearTimeout(noteSaveTimer); noteSaveTimer = null;
+  store.set(KEYS.notes, store.get(KEYS.notes, []).filter((n) => n.id !== activeNoteId));
+  activeNoteId = null;
+  renderNotes();
+  toast("Note deleted");
+});
 document.getElementById("note-title").addEventListener("input", scheduleNoteSave);
 document.getElementById("note-body").addEventListener("input", scheduleNoteSave);
 document.getElementById("note-course").addEventListener("change", () => {
@@ -684,6 +708,7 @@ document.getElementById("note-course").addEventListener("change", () => {
 });
 document.getElementById("notes-filter").addEventListener("change", (e) => { notesCourseFilter = e.target.value; renderNotes(); });
 document.getElementById("btn-add-note").addEventListener("click", () => {
+  flushNoteSave();
   const notes = store.get(KEYS.notes, []);
   const note = { id: uid(), title: "Untitled note", bodyHtml: "", courseCode: "", updatedAt: new Date().toISOString() };
   notes.push(note);
